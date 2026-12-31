@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'basitballo5@gmail.com';
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 180
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidOptionalUrl(url) {
+      return url is string
+        && url.size() <= 300
+        && (url.size() == 0 || url.matches('^https?://[^\\s]+$'));
+    }
+
+    function isValidInquiryType(value) {
+      return value in [
+        'Graphic & Visual Design',
+        'Brand & Product Design',
+        'UI/UX & Digital Product Development',
+        'Content Writing & Copywriting',
+        'AI Business Automation',
+        'AI Agent Systems',
+        'AI-Powered Marketing & Growth',
+        'Business Intelligence & Digital Solutions',
+        'Custom Technology Solutions',
+        'Partnership & Collaboration',
+        'General Inquiry',
+        'Other'
+      ];
+    }
+
+    function isValidBudget(value) {
+      return value in [
+        'Not yet determined',
+        'Under $500',
+        '$500–$1,500',
+        '$1,500–$5,000',
+        '$5,000–$10,000',
+        '$10,000+',
+        'Prefer to discuss'
+      ];
+    }
+
+    function isValidTimeline(value) {
+      return value in [
+        'As soon as possible',
+        'Within 2–4 weeks',
+        'Within 1–3 months',
+        '3+ months',
+        'Still exploring'
+      ];
+    }
+
+    function isValidCommunication(value) {
+      return value in ['Email', 'WhatsApp', 'Schedule a meeting'];
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'fullName',
+          'businessEmail',
+          'inquiryType',
+          'projectTimeline',
+          'description',
+          'preferredCommunication',
+          'privacyConsent',
+          'status',
+          'source',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName',
+          'businessEmail',
+          'company',
+          'inquiryType',
+          'projectBudget',
+          'projectTimeline',
+          'description',
+          'websiteUrl',
+          'preferredCommunication',
+          'privacyConsent',
+          'status',
+          'source',
+          'createdAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && isValidEmail(data.businessEmail)
+        && (!('company' in data) || (data.company is string && data.company.size() <= 160))
+        && isValidInquiryType(data.inquiryType)
+        && (!('projectBudget' in data) || isValidBudget(data.projectBudget))
+        && isValidTimeline(data.projectTimeline)
+        && data.description is string && data.description.size() >= 15 && data.description.size() <= 4000
+        && (!('websiteUrl' in data) || isValidOptionalUrl(data.websiteUrl))
+        && isValidCommunication(data.preferredCommunication)
+        && data.privacyConsent == true
+        && data.status in ['new', 'reviewed', 'archived']
+        && data.source in ['contact_page', 'inquiry_modal']
+        && data.createdAt is timestamp;
+    }
+
+    // Write-only public drop box for prospective inquiries.
+    // All reads/lists/updates/deletes are restricted strictly to the verified admin.
+    match /inquiries/{inquiryId} {
+      allow create: if isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time;
+
+      allow get: if isValidId(inquiryId) && isVerifiedAdmin();
+      allow list: if isVerifiedAdmin();
+
+      allow update: if isValidId(inquiryId)
+        && isVerifiedAdmin()
+        && isValidInquiry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isValidId(inquiryId) && isVerifiedAdmin();
+    }
+  }
+}

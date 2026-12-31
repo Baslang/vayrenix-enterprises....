@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://vayrenixenterprises.online/sitemap.xml
